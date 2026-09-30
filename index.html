@@ -1203,6 +1203,127 @@ async function llamarIA(messages, maxTokens = 3000) {
 // ============================================
 // 🧠 FALLBACK IA INTELIGENTE (mejorado)
 // ============================================
+// ============================================
+// 🧹 FALLBACK INTELIGENTE — Dedup + Filtro + Relevancia (OSINT)
+// ============================================
+
+// Deduplicar resultados OSINT por título normalizado
+function deduplicarResultadosOSINT(resultados) {
+    if (!resultados || !resultados.agrupados) return resultados;
+    
+    const deduplicado = { ...resultados, agrupados: {} };
+    
+    for (const [cat, items] of Object.entries(resultados.agrupados)) {
+        const vistos = new Set();
+        deduplicado.agrupados[cat] = items.filter(item => {
+            const titulo = (item.data?.titulo || item.data?.nombre || '').toLowerCase().trim();
+            const clave = cat + '_' + titulo;
+            if (vistos.has(clave) || titulo === '') return false;
+            vistos.add(clave);
+            return true;
+        });
+    }
+    
+    return deduplicado;
+}
+
+// Filtrar resultados basura
+function filtrarBasuraOSINT(resultados) {
+    if (!resultados || !resultados.agrupados) return resultados;
+    
+    const limpio = { ...resultados, agrupados: {} };
+    
+    for (const [cat, items] of Object.entries(resultados.agrupados)) {
+        limpio.agrupados[cat] = items.filter(item => {
+            const d = item.data;
+            if (!d) return false;
+            
+            // Descartar si no tiene título/resumen/descripción
+            const tieneContenido = d.titulo || d.resumen || d.descripcion || (d.items && d.items.length > 0);
+            if (!tieneContenido) return false;
+            
+            // Descartar si el título es basura
+            const titulo = (d.titulo || '').toLowerCase().trim();
+            const basura = ['null', 'undefined', 'error', 'not found', '404'];
+            if (basura.includes(titulo)) return false;
+            
+            return true;
+        });
+    }
+    
+    return limpio;
+}
+
+// Calcular relevancia del informe OSINT
+function calcularRelevanciaOSINT(resultados) {
+    if (!resultados) return 0;
+    
+    let score = 0;
+    let maxScore = 0;
+    
+    // APIs exitosas (40 pts)
+    maxScore += 40;
+    if (resultados.apisExitosas >= 20) score += 40;
+    else if (resultados.apisExitosas >= 10) score += 30;
+    else if (resultados.apisExitosas >= 5) score += 20;
+    else if (resultados.apisExitosas >= 2) score += 10;
+    
+    // Total resultados (30 pts)
+    maxScore += 30;
+    if (resultados.totalResultados >= 50) score += 30;
+    else if (resultados.totalResultados >= 20) score += 25;
+    else if (resultados.totalResultados >= 10) score += 20;
+    else if (resultados.totalResultados >= 3) score += 10;
+    
+    // Categorías con datos (30 pts)
+    maxScore += 30;
+    if (resultados.agrupados) {
+        const catsConDatos = Object.values(resultados.agrupados).filter(arr => arr.length > 0).length;
+        if (catsConDatos >= 5) score += 30;
+        else if (catsConDatos >= 3) score += 20;
+        else if (catsConDatos >= 1) score += 10;
+    }
+    
+    return Math.round((score / maxScore) * 100);
+}
+
+// Resumen extendido OSINT
+function generarResumenExtendidoOSINT(resultados, entidad) {
+    let resumen = '';
+    
+    resumen += `📊 ANÁLISIS EXTENDIDO: ${entidad}\n\n`;
+    
+    // APIs
+    resumen += `FUENTES CONSULTADAS:\n`;
+    resumen += `  • APIs exitosas: ${resultados.apisExitosas}/${resultados.totalApis}\n`;
+    resumen += `  • Total resultados: ${resultados.totalResultados}\n\n`;
+    
+    // Categorías
+    if (resultados.agrupados) {
+        resumen += `CATEGORÍAS CON DATOS:\n`;
+        for (const [cat, items] of Object.entries(resultados.agrupados)) {
+            if (items.length > 0) {
+                resumen += `  • ${cat}: ${items.length} fuentes\n`;
+            }
+        }
+        resumen += `\n`;
+    }
+    
+    // Relevancia
+    const relevancia = calcularRelevanciaOSINT(resultados);
+    resumen += `ÍNDICE DE RELEVANCIA: ${relevancia}%\n`;
+    if (relevancia > 70) resumen += `  ✅ Información abundante y verificable\n`;
+    else if (relevancia > 50) resumen += `  📈 Información moderada\n`;
+    else if (relevancia > 30) resumen += `  📊 Información limitada\n`;
+    else resumen += `  ⚠️ Datos escasos\n`;
+    
+    return resumen;
+}
+
+// ============================================
+// 🔬 FALLBACK OSINT
+// ============================================
+
 async function generarFallbackOSINT(pregunta, entidad, resultadosOSINT) {
     let texto = `PERFIL OSINT: ${entidad || pregunta}\n\n`;
     texto += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
@@ -1215,12 +1336,25 @@ async function generarFallbackOSINT(pregunta, entidad, resultadosOSINT) {
     texto += `  ✏️ LanguageTool (corrección gramatical)\n`;
     texto += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
     
+    // 🔥 APLICAR FALLBACK INTELIGENTE
+    if (resultadosOSINT) {
+        console.log('🧹 Aplicando fallback inteligente a OSINT...');
+        resultadosOSINT = deduplicarResultadosOSINT(resultadosOSINT);
+        resultadosOSINT = filtrarBasuraOSINT(resultadosOSINT);
+        console.log(`✅ Tras dedup + filtro: ${resultadosOSINT.totalResultados} resultados`);
+    }
+    
     if (resultadosOSINT && resultadosOSINT.totalResultados > 0) {
         texto += `📊 DATOS RECOPILADOS:\n`;
         texto += `✅ ${resultadosOSINT.apisExitosas}/${resultadosOSINT.totalApis} APIs respondieron\n`;
         texto += `📈 ${resultadosOSINT.totalResultados} resultados encontrados\n\n`;
         texto += osint.formatearParaIA(resultadosOSINT);
-        texto += `\n\nCONCLUSIÓN INTEGRAL:\n`;
+        
+        // 🔥 AÑADIR RESUMEN EXTENDIDO
+        texto += `\n\n`;
+        texto += generarResumenExtendidoOSINT(resultadosOSINT, entidad);
+        
+        texto += `\nCONCLUSIÓN INTEGRAL:\n`;
         texto += `Se encontraron datos públicos en ${resultadosOSINT.apisExitosas} fuentes. `;
         texto += `Revisa el informe arriba para ver detalles específicos. `;
         texto += `Reintenta la consulta para obtener un análisis completo generado por IA.`;
