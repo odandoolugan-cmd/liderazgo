@@ -1833,5 +1833,6 @@ document.getElementById('vrModeBtn').addEventListener('click', () => { document.
 document.getElementById('closeVrBtn').addEventListener('click', () => { document.getElementById('vrMode').classList.remove('active'); document.getElementById('normalMode').style.display = 'block'; });
 </script>
 <script src="nucleo_global.js"></script>
+<script>if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js"); }</script>
 </body>
 </html>
